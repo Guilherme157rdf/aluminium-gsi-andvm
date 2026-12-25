@@ -1,0 +1,59 @@
+name: Build Aluminium GSI raw for AndVM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Download parts
+        env:
+          BASE: https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/download/v0.5.0-aluminium-gsi
+        run: |
+          set -euo pipefail
+          for p in part-00 part-01 part-02; do
+            curl -L --fail --retry 3 --retry-delay 5 \
+              -o "system.sparse.img.$p" "$BASE/system.sparse.img.$p"
+          done
+          ls -lh
+
+      - name: Join parts and verify sparse hash
+        run: |
+          set -euo pipefail
+          cat system.sparse.img.part-00 system.sparse.img.part-01 system.sparse.img.part-02 > system.sparse.img
+          rm system.sparse.img.part-00 system.sparse.img.part-01 system.sparse.img.part-02
+          echo "6e112631c80b57a83312c854efac4bea603231c5ada7c4d5b24b37766dec3907  system.sparse.img" | sha256sum -c -
+          ls -lh
+
+      - name: Install simg2img
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y android-sdk-libsparse-utils
+          simg2img 2>&1 | head -2 || true
+
+      - name: Convert sparse to raw system.img
+        run: |
+          set -euo pipefail
+          df -h .
+          simg2img system.sparse.img system.img
+          rm system.sparse.img
+          echo "cf1bda74b1728e09f2ffada842adde91b0a2c7ebca8ba83df73086e536b10d3e  system.img" | sha256sum -c -
+          sha256sum system.img | tee system.img.sha256
+          ls -lh
+
+      - name: Upload artifact for AndVM
+        uses: actions/upload-artifact@v4
+        with:
+          name: aluminium-quartz-andvm
+          path: |
+            system.img
+            system.img.sha256
+          retention-days: 90
+          if-no-files-found: error
